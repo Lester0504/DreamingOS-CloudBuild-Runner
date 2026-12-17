@@ -124,6 +124,10 @@ jobs:
         working-directory: source
         shell: bash
         run: |
+          if ! make -C "$BUILD_ROOT" -j1 tools/b43-tools/compile V=s > "$RUNNER_TEMP/b43-tools-prime.log" 2>&1; then
+            echo 'Private-source host tool prerequisite failed. Detailed logs are withheld from public output.' >&2
+            exit 1
+          fi
           if ! make -j4 BUILD_TIME_LOG="$GITHUB_WORKSPACE/build-time.tsv" > "$RUNNER_TEMP/build.log" 2>&1; then
             if grep -q 'tools/b43-tools failed to build' "$RUNNER_TEMP/build.log"; then
               if ! make -C "$BUILD_ROOT" -j1 tools/b43-tools/compile V=s > "$RUNNER_TEMP/b43-tools-retry.log" 2>&1; then
