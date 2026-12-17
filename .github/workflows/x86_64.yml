@@ -137,9 +137,9 @@ jobs:
           set -euo pipefail
           test -s "$RUNNER_TEMP/build.log"
           {
-            rg -n -i -C 8 'ERROR:|error:|fatal error:|failed to build|Error [0-9]+|No space left|Killed signal' "$RUNNER_TEMP/build.log" | tail -180 || true
-            if rg -q 'tools/b43-tools failed to build' "$RUNNER_TEMP/build.log"; then
-              if ! make -C source -j1 tools/b43-tools/compile V=s > "$RUNNER_TEMP/b43-tools-retry.log" 2>&1; then
+            grep -n -i -E -C 8 'ERROR:|error:|fatal error:|failed to build|Error [0-9]+|No space left|Killed signal' "$RUNNER_TEMP/build.log" | tail -180 || true
+            if grep -q 'tools/b43-tools failed to build' "$RUNNER_TEMP/build.log"; then
+              if ! make -C "$BUILD_ROOT" -j1 tools/b43-tools/compile V=s > "$RUNNER_TEMP/b43-tools-retry.log" 2>&1; then
                 tail -220 "$RUNNER_TEMP/b43-tools-retry.log"
               else
                 echo 'Single-threaded b43-tools retry passed.'
