@@ -125,6 +125,7 @@ jobs:
         shell: bash
         run: |
           if ! make -C "$BUILD_ROOT" -j1 tools/b43-tools/compile V=s > "$RUNNER_TEMP/b43-tools-prime.log" 2>&1; then
+            cp "$RUNNER_TEMP/b43-tools-prime.log" "$RUNNER_TEMP/build.log"
             echo 'Private-source host tool prerequisite failed. Detailed logs are withheld from public output.' >&2
             exit 1
           fi
@@ -151,7 +152,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test -s "$RUNNER_TEMP/build.log"
+          : > "$RUNNER_TEMP/build-errors.txt"
+          if [[ -s "$RUNNER_TEMP/b43-tools-prime.log" ]]; then
+            tail -240 "$RUNNER_TEMP/b43-tools-prime.log" >> "$RUNNER_TEMP/build-errors.txt"
+          fi
+          if [[ ! -s "$RUNNER_TEMP/build.log" ]]; then
+            : > "$RUNNER_TEMP/build.log"
+          fi
           {
             grep -n -i -E -C 10 'ERROR:|error:|fatal error:|failed to build|Error [0-9]+|No space left|Killed signal' "$RUNNER_TEMP/build.log" | tail -240 || true
             if grep -q 'tools/b43-tools failed to build' "$RUNNER_TEMP/build.log"; then
@@ -161,7 +168,7 @@ jobs:
                 echo 'Single-threaded b43-tools retry passed.'
               fi
             fi
-          } > "$RUNNER_TEMP/build-errors.txt"
+          } >> "$RUNNER_TEMP/build-errors.txt"
           if [[ ! -s "$RUNNER_TEMP/build-errors.txt" ]]; then
             tail -160 "$RUNNER_TEMP/build.log" > "$RUNNER_TEMP/build-errors.txt"
           fi
