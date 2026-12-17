@@ -125,6 +125,18 @@ jobs:
         shell: bash
         run: |
           if ! make -j4 BUILD_TIME_LOG="$GITHUB_WORKSPACE/build-time.tsv" > "$RUNNER_TEMP/build.log" 2>&1; then
+            if grep -q 'tools/b43-tools failed to build' "$RUNNER_TEMP/build.log"; then
+              if ! make -C "$BUILD_ROOT" -j1 tools/b43-tools/compile V=s > "$RUNNER_TEMP/b43-tools-retry.log" 2>&1; then
+                cat "$RUNNER_TEMP/b43-tools-retry.log" >> "$RUNNER_TEMP/build.log"
+                echo 'Private-source compilation failed. Detailed logs are withheld from public output.' >&2
+                exit 1
+              fi
+              if make -j4 BUILD_TIME_LOG="$GITHUB_WORKSPACE/build-time.tsv" > "$RUNNER_TEMP/build-resume.log" 2>&1; then
+                echo 'x86_64 firmware compilation passed after the serial b43-tools recovery.'
+                exit 0
+              fi
+              cat "$RUNNER_TEMP/build-resume.log" >> "$RUNNER_TEMP/build.log"
+            fi
             echo 'Private-source compilation failed. Detailed logs are withheld from public output.' >&2
             exit 1
           fi
