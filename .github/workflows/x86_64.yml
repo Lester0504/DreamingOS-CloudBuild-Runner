@@ -2,12 +2,6 @@ name: DreamingOS x86_64 cloud build
 
 on:
   workflow_dispatch:
-    inputs:
-      source_ref:
-        description: Private source branch or commit to build
-        required: false
-        default: import
-        type: string
 
 permissions:
   contents: read
@@ -45,7 +39,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: Lester0504/DreamingOS-CloudBuild
-          ref: ${{ inputs.source_ref }}
+          ref: main
           ssh-key: ${{ secrets.PRIVATE_SOURCE_READ_KEY }}
           persist-credentials: false
           fetch-depth: 1
@@ -157,7 +151,7 @@ jobs:
           printf '%s\n' "$SOURCE_SHA" > "$bundle_dir/source-ref.txt"
           printf '%s\n' "$RELEASE_VERSION" > "$bundle_dir/release-version.txt"
           (cd "$bundle_dir" && sha256sum *.bin *.iso *.json > SHA256SUMS)
-          tar -C "$bundle_dir" -czf "$RUNNER_TEMP/release.tar.gz" .
+          (cd "$bundle_dir" && tar -czf "$RUNNER_TEMP/release.tar.gz" -- *.bin *.iso *.firmware_info.json SHA256SUMS source-ref.txt release-version.txt)
           go install filippo.io/age/cmd/age@v1.2.1
           "$HOME/go/bin/age" -r 'age1tf7zey8km9q9a8esfext93s4jlemrclp37drvj32kmzmjrw4z5qqkdhens' \
             -o "$GITHUB_WORKSPACE/release.tar.gz.age" "$RUNNER_TEMP/release.tar.gz"
@@ -177,81 +171,3 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 1
-
-  transfer-encrypted-bundle:
-    if: github.actor == 'Lester0504' && github.ref == 'refs/heads/main'
-    name: Transfer encrypted bundle and trigger private release
-    needs: build
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    permissions:
-      contents: write
-    outputs:
-      transfer_tag: ${{ steps.transfer.outputs.transfer_tag }}
-      private_run_id: ${{ steps.dispatch.outputs.private_run_id }}
-    steps:
-      - name: Download encrypted artifact
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          name: ${{ needs.build.outputs.artifact_name }}
-          path: encrypted-payload
-
-      - name: Upload temporary encrypted release asset
-        id: transfer
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RUN_ID: ${{ github.run_id }}
-          RUN_ATTEMPT: ${{ github.run_attempt }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          (cd encrypted-payload && sha256sum --check release.tar.gz.age.sha256)
-          transfer_tag="transfer-$RUN_ID-$RUN_ATTEMPT"
-          gh release create "$transfer_tag" encrypted-payload/release.tar.gz.age \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "Encrypted DreamingOS transfer $RUN_ID" \
-            --notes 'Short-lived encrypted x86_64 artifact.' \
-            --prerelease
-          printf 'transfer_tag=%s\n' "$transfer_tag" >> "$GITHUB_OUTPUT"
-
-      - name: Trigger private publisher
-        id: dispatch
-        env:
-          GH_TOKEN: ${{ secrets.PRIVATE_RELEASE_DISPATCH_TOKEN }}
-          RUN_ID: ${{ github.run_id }}
-          TRANSFER_TAG: ${{ steps.transfer.outputs.transfer_tag }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          payload="$(jq -n --arg run_id "$RUN_ID" --arg transfer_tag "$TRANSFER_TAG" '{ref:"main",inputs:{public_run_id:$run_id,transfer_tag:$transfer_tag}}')"
-          response="$(gh api --method POST repos/Lester0504/DreamingOS-CloudBuild/actions/workflows/cloud-x86-release.yml/dispatches --input - <<< "$payload")"
-          private_run_id="$(jq -r '.workflow_run_id' <<< "$response")"
-          [[ "$private_run_id" =~ ^[0-9]+$ ]]
-          printf 'private_run_id=%s\n' "$private_run_id" >> "$GITHUB_OUTPUT"
-
-      - name: Wait for private release
-        env:
-          GH_TOKEN: ${{ secrets.PRIVATE_RELEASE_DISPATCH_TOKEN }}
-          PRIVATE_RUN_ID: ${{ steps.dispatch.outputs.private_run_id }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          for attempt in $(seq 1 180); do
-            status="$(gh api "repos/Lester0504/DreamingOS-CloudBuild/actions/runs/$PRIVATE_RUN_ID" --jq '[.status, (.conclusion // "")] | @tsv')"
-            read -r state conclusion <<< "$status"
-            if [[ "$state" == completed ]]; then
-              [[ "$conclusion" == success ]] || { echo 'Private release workflow failed' >&2; exit 1; }
-              exit 0
-            fi
-            sleep 15
-          done
-          echo 'Timed out waiting for private release workflow' >&2
-          exit 1
-
-      - name: Remove encrypted public transfer release
-        if: success()
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TRANSFER_TAG: ${{ steps.transfer.outputs.transfer_tag }}
-        shell: bash
-        run: gh release delete "$TRANSFER_TAG" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag
