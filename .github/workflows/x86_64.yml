@@ -130,6 +130,28 @@ jobs:
           fi
           echo 'x86_64 firmware compilation passed.'
 
+      - name: Encrypt private build failure log
+        if: failure()
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s "$RUNNER_TEMP/build.log"
+          tail -100 "$RUNNER_TEMP/build.log" > "$RUNNER_TEMP/build-errors.txt"
+          go install filippo.io/age/cmd/age@v1.2.1
+          "$HOME/go/bin/age" -r 'age1tf7zey8km9q9a8esfext93s4jlemrclp37drvj32kmzmjrw4z5qqkdhens' \
+            -o "$GITHUB_WORKSPACE/build-errors.txt.age" "$RUNNER_TEMP/build-errors.txt"
+          rm -f "$RUNNER_TEMP/build-errors.txt"
+
+      - name: Upload encrypted private build failure log
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: dreamingos-diagnostic-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build-errors.txt.age
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
       - name: Encrypt release candidate
         id: package
         shell: bash
