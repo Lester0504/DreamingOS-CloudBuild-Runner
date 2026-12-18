@@ -27,11 +27,9 @@ KINDS = {
         "paths": [
             "staging_dir/host",
             "build_dir/host/stamp",
-            "staging_dir/toolchain-x86_64_gcc-16.1.0_glibc",
         ],
         "stamps": [
             "staging_dir/host/stamp/.tools_compile_",
-            "staging_dir/toolchain-x86_64_gcc-16.1.0_glibc/stamp/.toolchain_compile",
         ],
     },
     "toolchain": {
@@ -40,6 +38,7 @@ KINDS = {
         "paths": [
             "staging_dir/target-x86_64_glibc",
             "staging_dir/toolchain-x86_64_gcc-16.1.0_glibc",
+            "build_dir/toolchain-x86_64_gcc-16.1.0_glibc",
         ],
         "stamps": [
             "staging_dir/toolchain-x86_64_gcc-16.1.0_glibc/stamp/.toolchain_compile",
@@ -345,7 +344,7 @@ def restore_cache(kind, repository, cache_root, cache_key, identity, work_dir):
             continue
         if kind == "tools" and "stamp" in archive_path.parts and archive_path.parts[0] == "build_dir":
             continue
-        if kind == "toolchain" and archive_path.name in (".toolchain_compile", ".ver_check"):
+        if kind == "toolchain" and archive_path.name == ".toolchain_compile":
             continue
     run([
         "tar", "--extract", "--use-compress-program=zstd --decompress --threads=4",
@@ -395,8 +394,8 @@ def rebase_install_stamps(kind, cache_root):
         stamp.touch()
     if kind == "tools":
         (cache_root / "staging_dir/host/.prepared").touch()
-        (cache_root / "staging_dir/toolchain-x86_64_gcc-16.1.0_glibc/stamp/.gcc_final_installed").touch()
     if kind == "toolchain":
+        (cache_root / "build_dir/toolchain-x86_64_gcc-16.1.0_glibc/stamp/.gcc_final_installed").touch()
         (cache_root / "staging_dir/target-x86_64_glibc/.prepared").touch()
 
 
