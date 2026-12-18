@@ -149,7 +149,7 @@ jobs:
           echo 'Private-source configuration passed.'
           source_sha="$(git rev-parse HEAD)"
           config_sha="$(sha256sum .config | awk '{print $1}')"
-          workflow_sha="$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)"
+          workflow_sha="$(git -C "$GITHUB_WORKSPACE/runner-tools" rev-parse HEAD)"
           feed_sha="$(for feed in feeds/*; do
             [[ -e "$feed/.git" ]] || continue
             printf '%s:%s\n' "${feed##*/}" "$(git -C "$feed" rev-parse HEAD)"
