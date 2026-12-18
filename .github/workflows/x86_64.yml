@@ -82,6 +82,11 @@ jobs:
           if ! (
             set -euo pipefail
             cp config/x86_64.config .config
+            old_b43_hash='dad47e90cd3db70663656f5ee37a9cab97d4c59a63788cf7b50c5988304ae23e'
+            new_b43_hash='e1f6b289892345d81f67a974f572cc3dee33894bd2b5a646e934d018bfe53ab8'
+            grep -q "^PKG_MIRROR_HASH:=$old_b43_hash$" tools/b43-tools/Makefile
+            sed -i "s/^PKG_MIRROR_HASH:=$old_b43_hash$/PKG_MIRROR_HASH:=$new_b43_hash/" tools/b43-tools/Makefile
+            grep -q "^PKG_MIRROR_HASH:=$new_b43_hash$" tools/b43-tools/Makefile
             sed -i '/^CONFIG_DREAMINGWRT_RELEASE_SIGNING_KEY=/d; /^CONFIG_DREAMINGWRT_RELEASE_KEY_ID=/d' .config
             grep -q '^CONFIG_TARGET_x86_64_DEVICE_generic=y$' .config
             grep -q '^CONFIG_LINUX_7_4=y$' .config
