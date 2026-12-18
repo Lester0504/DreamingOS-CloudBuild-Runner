@@ -8,7 +8,6 @@ import os
 import pathlib
 import re
 import shutil
-import stat
 import subprocess
 import sys
 import tempfile
@@ -89,10 +88,8 @@ def save_cache(kind, repository, cache_root, cache_key, identity, work_dir):
     for relative_path in config["paths"]:
         if (cache_root / relative_path).is_file():
             continue
-        if not any((cache_root / relative_path).iterdir()):
+        if not (cache_root / relative_path).is_dir() or not any((cache_root / relative_path).iterdir()):
             raise RuntimeError(f"Cache input directory is empty: {relative_path}")
-    if kind == "tools":
-        hostpkg = cache_root / "staging_dir/hostpkg"
     for stamp in config.get("stamps", []):
         if stamp.endswith("_"):
             parent = cache_root / pathlib.PurePosixPath(stamp).parent
@@ -100,10 +97,6 @@ def save_cache(kind, repository, cache_root, cache_key, identity, work_dir):
                 raise RuntimeError(f"Cache input is missing its OpenWrt install stamp: {stamp}")
         elif not (cache_root / stamp).is_file():
             raise RuntimeError(f"Cache input is missing its OpenWrt install stamp: {stamp}")
-    if kind == "tools":
-        toolchain_stamp = cache_root / "staging_dir/toolchain-x86_64_gcc-16.1.0_glibc/stamp/.gcc_final_installed"
-        if not toolchain_stamp.is_file():
-            raise RuntimeError("host-tools prebuild must include the x86_64 GCC toolchain install")
     target_stamp = config.get("target_stamp")
     if target_stamp and not (cache_root / target_stamp).is_file():
         raise RuntimeError(f"Cache input is missing its OpenWrt target staging marker: {target_stamp}")
@@ -128,6 +121,9 @@ def save_cache(kind, repository, cache_root, cache_key, identity, work_dir):
     if not re.fullmatch(r"age1[0-9a-z]+", recipient):
         raise RuntimeError("The Actions cache identity did not yield an age recipient")
 
+    run_id = require_environment("GITHUB_RUN_ID")
+    attempt = require_environment("GITHUB_RUN_ATTEMPT")
+    bundle_id = f"run-{run_id}-{attempt}"
     ciphertext = work_dir / f"{config['prefix']}-{bundle_id}.tar.zst.age"
     with ciphertext.open("wb") as output:
         tar = subprocess.Popen(
@@ -136,7 +132,7 @@ def save_cache(kind, repository, cache_root, cache_key, identity, work_dir):
             stdout=subprocess.PIPE,
         )
         compressor = subprocess.Popen(
-            ["zstd", "--compress", "--threads=4", "--level=3", "--stdout"],
+            ["zstd", "--compress", "--threads=4", "-3", "--stdout"],
             stdin=tar.stdout,
             stdout=subprocess.PIPE,
         )
@@ -160,9 +156,6 @@ def save_cache(kind, repository, cache_root, cache_key, identity, work_dir):
         for chunk in iter(lambda: source.read(CHUNK_SIZE), b""):
             digest.update(chunk)
     ciphertext_hash = digest.hexdigest()
-    run_id = require_environment("GITHUB_RUN_ID")
-    attempt = require_environment("GITHUB_RUN_ATTEMPT")
-    bundle_id = f"run-{run_id}-{attempt}"
     hmac_key = require_environment("CACHE_HMAC_KEY").encode("utf-8")
     cache_complete = kind != "downloads" or (
         os.environ.get("CACHE_COMPLETE", "false").lower() == "true"
@@ -171,11 +164,19 @@ def save_cache(kind, repository, cache_root, cache_key, identity, work_dir):
     with ciphertext.open("rb") as source:
         part_number = 0
         while True:
-            chunk = source.read(PART_SIZE)
+            chunk = source.read(CHUNK_SIZE)
             if not chunk:
                 break
             part = work_dir / f"{config['prefix']}-{bundle_id}-part-{part_number:03d}"
-            part.write_bytes(chunk)
+            with part.open("wb") as output:
+                output.write(chunk)
+                remaining = PART_SIZE - len(chunk)
+                while remaining > 0:
+                    chunk = source.read(min(CHUNK_SIZE, remaining))
+                    if not chunk:
+                        break
+                    output.write(chunk)
+                    remaining -= len(chunk)
             part_paths.append(part)
             part_number += 1
     if not part_paths or len(part_paths) >= 1000:
@@ -271,6 +272,7 @@ def restore_cache(kind, repository, cache_root, cache_key, identity, work_dir):
     bundle_id = fields.get("bundle_id", "")
     part_count = fields.get("parts", "")
     ciphertext_hash = fields.get("ciphertext_sha256", "")
+    cache_complete = fields.get("complete", "false")
     if not re.fullmatch(r"run-[0-9]+-[0-9]+", bundle_id):
         raise RuntimeError("Cache manifest has an invalid bundle identifier")
     if not re.fullmatch(r"[0-9]{1,3}", part_count) or not 0 < int(part_count) < 1000:
@@ -279,6 +281,8 @@ def restore_cache(kind, repository, cache_root, cache_key, identity, work_dir):
         raise RuntimeError("Cache manifest has an invalid ciphertext checksum")
     if cache_complete not in ("true", "false"):
         raise RuntimeError("Cache manifest has an invalid completeness value")
+    if kind != "downloads" and cache_complete != "true":
+        raise RuntimeError(f"The {kind} cache is not marked complete")
 
     pattern = f"{config['prefix']}-{bundle_id}-part-*"
     run(["gh", "release", "download", CACHE_TAG, "--repo", repository,
