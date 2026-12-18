@@ -225,8 +225,8 @@ def restore_cache(kind, repository, cache_root, cache_key, identity, work_dir):
         [asset["name"] for asset in release["assets"]
          if asset["name"].startswith(manifest_prefix) and asset["name"].endswith(".manifest")],
         key=lambda value: (
-            int(re.search(r"run-([0-9]+)-([0-9]+)\\.manifest$", value).group(1)),
-            int(re.search(r"run-([0-9]+)-([0-9]+)\\.manifest$", value).group(2)),
+            int(re.search(r"run-([0-9]+)-([0-9]+)\.manifest$", value).group(1)),
+            int(re.search(r"run-([0-9]+)-([0-9]+)\.manifest$", value).group(2)),
         ),
         reverse=True,
     )
