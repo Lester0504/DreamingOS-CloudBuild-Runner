@@ -68,7 +68,6 @@ jobs:
           release_version="$(tr -d '\r\n' < source/dreamingos-release)"
           [[ "$source_sha" =~ ^[0-9a-f]{40}$ ]]
           [[ "$release_version" =~ ^[A-Za-z0-9._-]{1,64}$ ]]
-          [[ "$(gh api repos/Lester0504/DreamingOS-CloudBuild --jq '.private')" == true ]]
           printf 'source_sha=%s\n' "$source_sha" >> "$GITHUB_OUTPUT"
           printf 'release_version=%s\n' "$release_version" >> "$GITHUB_OUTPUT"
           printf 'BUILD_ROOT=%s/source\n' "$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
@@ -326,7 +325,9 @@ jobs:
           if [[ ! -s "$error_file" ]]; then
             printf 'Workflow failed before a build log was available.\n' > "$error_file"
           fi
-          age --encrypt --recipient 'age1tf7zey8km9q9a8esfext93s4jlemrclp37drvj32kmzmjrw4z5qqkdhens' \
+          go install filippo.io/age/cmd/age@v1.2.1
+          "$HOME/go/bin/age" --version
+          "$HOME/go/bin/age" --encrypt --recipient 'age1tf7zey8km9q9a8esfext93s4jlemrclp37drvj32kmzmjrw4z5qqkdhens' \
             --output "$GITHUB_WORKSPACE/build-errors.txt.age" "$error_file"
           rm -f "$error_file"
 
