@@ -1,7 +1,19 @@
 name: DreamingOS x86_64 cloud build
+run-name: cloud-build:${{ inputs.mode }}
 
 on:
   workflow_dispatch:
+    inputs:
+      mode:
+        description: Cache preparation or firmware build phase
+        required: true
+        type: choice
+        options:
+          - downloads
+          - tools
+          - toolchain
+          - build
+        default: build
 
 permissions:
   contents: read
@@ -17,7 +29,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     permissions:
-      contents: read
+      contents: write
     outputs:
       artifact_name: ${{ steps.package.outputs.artifact_name }}
     steps:
@@ -48,12 +60,15 @@ jobs:
       - name: Select source revision and version
         id: source
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           source_sha="$(git -C source rev-parse HEAD)"
           release_version="$(tr -d '\r\n' < source/dreamingos-release)"
           [[ "$source_sha" =~ ^[0-9a-f]{40}$ ]]
           [[ "$release_version" =~ ^[A-Za-z0-9._-]{1,64}$ ]]
+          [[ "$(gh api repos/Lester0504/DreamingOS-CloudBuild --jq '.private')" == true ]]
           printf 'source_sha=%s\n' "$source_sha" >> "$GITHUB_OUTPUT"
           printf 'release_version=%s\n' "$release_version" >> "$GITHUB_OUTPUT"
           printf 'BUILD_ROOT=%s/source\n' "$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
@@ -62,12 +77,14 @@ jobs:
 
       - name: Install OpenWrt dependencies
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           sudo apt-get update > "$RUNNER_TEMP/apt-update.log" 2>&1
           sudo apt-get install -y --no-install-recommends \
-            bc bison build-essential bzip2 ca-certificates ccache clang cmake cpio curl \
-            device-tree-compiler dos2unix file flex g++-multilib gawk gcc-multilib git \
+            age bc bison build-essential bzip2 ca-certificates ccache clang cmake cpio curl \
+            device-tree-compiler dos2unix file flex g++-multilib gawk gcc-multilib gh git \
             gettext genisoimage libbpf-dev libclang-dev libdw-dev libelf-dev libgmp-dev \
             libmpc-dev libmpfr-dev libncurses-dev libssl-dev lld llvm ninja-build patch \
             perl pkgconf python3 python3-cryptography python3-dev python3-packaging \
@@ -75,8 +92,12 @@ jobs:
             xz-utils zlib1g-dev zstd nodejs npm > "$RUNNER_TEMP/apt-install.log" 2>&1
 
       - name: Configure x86_64 and custom feeds
+        id: configure
         working-directory: source
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CACHE_HMAC_KEY: ${{ secrets.CACHE_HMAC_KEY }}
         run: |
           set -euo pipefail
           if ! (
@@ -116,44 +137,173 @@ jobs:
             exit 1
           fi
           echo 'Private-source configuration passed.'
+          source_sha="$(git rev-parse HEAD)"
+          config_sha="$(sha256sum .config | awk '{print $1}')"
+          workflow_sha="$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)"
+          feed_sha="$(for feed in feeds/*; do
+            [[ -e "$feed/.git" ]] || continue
+            printf '%s:%s\n' "${feed##*/}" "$(git -C "$feed" rev-parse HEAD)"
+          done | LC_ALL=C sort | sha256sum | awk '{print $1}')"
+          host_fingerprint="$(cat /etc/os-release; ldd --version | head -1; gcc --version | head -1; make --version | head -1)"
+          cache_key="$(printf '%s\n%s\n%s\n%s\n%s\n' "$source_sha" "$config_sha" "$feed_sha" "$host_fingerprint" "$workflow_sha" | openssl dgst -sha256 -hmac "$CACHE_HMAC_KEY" | awk '{print $NF}')"
+          printf 'cache_key=%s\n' "$cache_key" >> "$GITHUB_OUTPUT"
+
+      - name: Restore any prior package downloads
+        if: github.event.inputs.mode == 'downloads'
+        shell: bash
+        env:
+          CACHE_ROOT: ${{ github.workspace }}/source
+          CACHE_KIND: downloads
+          CACHE_KEY: ${{ steps.configure.outputs.cache_key }}
+          CACHE_AGE_IDENTITY: ${{ secrets.CACHE_AGE_IDENTITY }}
+          CACHE_HMAC_KEY: ${{ secrets.CACHE_HMAC_KEY }}
+          CACHE_WORK_ROOT: ${{ github.workspace }}/.cache-work
+          CACHE_ALLOW_INCOMPLETE: 'true'
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if python3 scripts/cloud-cache.py restore downloads; then
+            exit 0
+          else
+            status=$?
+            [[ "$status" == 2 ]] || exit "$status"
+            echo 'No matching download cache exists yet. Starting with the empty download directory.'
+          fi
 
       - name: Download package sources
+        id: downloads
+        if: github.event.inputs.mode == 'downloads'
         working-directory: source
         shell: bash
         run: |
-          if ! make download -j2 > "$RUNNER_TEMP/download.log" 2>&1; then
+          if ! timeout 240m make download -j4 > "$RUNNER_TEMP/download.log" 2>&1; then
             echo 'Private-source download failed. Detailed logs are withheld from public output.' >&2
             exit 1
           fi
           echo 'Package source download passed.'
 
+      - name: Save encrypted package download cache
+        if: always() && github.event.inputs.mode == 'downloads' && steps.configure.outcome == 'success'
+        shell: bash
+        env:
+          CACHE_ROOT: ${{ github.workspace }}/source
+          CACHE_KIND: downloads
+          CACHE_KEY: ${{ steps.configure.outputs.cache_key }}
+          CACHE_AGE_IDENTITY: ${{ secrets.CACHE_AGE_IDENTITY }}
+          CACHE_HMAC_KEY: ${{ secrets.CACHE_HMAC_KEY }}
+          CACHE_WORK_ROOT: ${{ github.workspace }}/.cache-work
+          CACHE_COMPLETE: ${{ steps.downloads.outcome == 'success' && 'true' || 'false' }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/cloud-cache.py save downloads
+
+      - name: Restore complete package download cache
+        if: github.event.inputs.mode == 'tools' || github.event.inputs.mode == 'toolchain' || github.event.inputs.mode == 'build'
+        shell: bash
+        env:
+          CACHE_ROOT: ${{ github.workspace }}/source
+          CACHE_KIND: downloads
+          CACHE_KEY: ${{ steps.configure.outputs.cache_key }}
+          CACHE_AGE_IDENTITY: ${{ secrets.CACHE_AGE_IDENTITY }}
+          CACHE_HMAC_KEY: ${{ secrets.CACHE_HMAC_KEY }}
+          CACHE_WORK_ROOT: ${{ github.workspace }}/.cache-work
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/cloud-cache.py restore downloads
+
+      - name: Build host tools
+        if: github.event.inputs.mode == 'tools'
+        shell: bash
+        env:
+          BUILD_ROOT: ${{ github.workspace }}/source
+          CACHE_ROOT: ${{ github.workspace }}/source
+          CACHE_KIND: tools
+          CACHE_KEY: ${{ steps.configure.outputs.cache_key }}
+          CACHE_AGE_IDENTITY: ${{ secrets.CACHE_AGE_IDENTITY }}
+          CACHE_HMAC_KEY: ${{ secrets.CACHE_HMAC_KEY }}
+          CACHE_WORK_ROOT: ${{ github.workspace }}/.cache-work
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! make -C "$BUILD_ROOT" -j4 tools/install toolchain/install > "$RUNNER_TEMP/host-tools.log" 2>&1; then
+            echo 'Private-source host-tools prebuild failed. Details are encrypted.' >&2
+            exit 1
+          fi
+      - name: Save encrypted host-tools cache
+        if: github.event.inputs.mode == 'tools'
+        shell: bash
+        env:
+          CACHE_ROOT: ${{ github.workspace }}/source
+          CACHE_KIND: tools
+          CACHE_KEY: ${{ steps.configure.outputs.cache_key }}
+          CACHE_AGE_IDENTITY: ${{ secrets.CACHE_AGE_IDENTITY }}
+          CACHE_HMAC_KEY: ${{ secrets.CACHE_HMAC_KEY }}
+          CACHE_WORK_ROOT: ${{ github.workspace }}/.cache-work
+          CACHE_COMPLETE: 'true'
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/cloud-cache.py save tools
+
+      - name: Restore prebuilt host tools
+        if: github.event.inputs.mode == 'toolchain' || github.event.inputs.mode == 'build'
+        shell: bash
+        env:
+          CACHE_ROOT: ${{ github.workspace }}/source
+          CACHE_KIND: tools
+          CACHE_KEY: ${{ steps.configure.outputs.cache_key }}
+          CACHE_AGE_IDENTITY: ${{ secrets.CACHE_AGE_IDENTITY }}
+          CACHE_HMAC_KEY: ${{ secrets.CACHE_HMAC_KEY }}
+          CACHE_WORK_ROOT: ${{ github.workspace }}/.cache-work
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/cloud-cache.py restore tools
+
+      - name: Build x86_64 toolchain
+        if: github.event.inputs.mode == 'toolchain'
+        shell: bash
+        env:
+          BUILD_ROOT: ${{ github.workspace }}/source
+          CACHE_ROOT: ${{ github.workspace }}/source
+          CACHE_KIND: toolchain
+          CACHE_KEY: ${{ steps.configure.outputs.cache_key }}
+          CACHE_AGE_IDENTITY: ${{ secrets.CACHE_AGE_IDENTITY }}
+          CACHE_HMAC_KEY: ${{ secrets.CACHE_HMAC_KEY }}
+          CACHE_WORK_ROOT: ${{ github.workspace }}/.cache-work
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! make -C "$BUILD_ROOT" -j4 toolchain/install > "$RUNNER_TEMP/toolchain.log" 2>&1; then
+            echo 'Private-source toolchain prebuild failed. Details are encrypted.' >&2
+            exit 1
+          fi
+      - name: Save encrypted x86_64 toolchain cache
+        if: github.event.inputs.mode == 'toolchain'
+        shell: bash
+        env:
+          CACHE_ROOT: ${{ github.workspace }}/source
+          CACHE_KIND: toolchain
+          CACHE_KEY: ${{ steps.configure.outputs.cache_key }}
+          CACHE_AGE_IDENTITY: ${{ secrets.CACHE_AGE_IDENTITY }}
+          CACHE_HMAC_KEY: ${{ secrets.CACHE_HMAC_KEY }}
+          CACHE_WORK_ROOT: ${{ github.workspace }}/.cache-work
+          CACHE_COMPLETE: 'true'
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/cloud-cache.py save toolchain
+
+      - name: Restore prebuilt x86_64 toolchain
+        if: github.event.inputs.mode == 'build'
+        shell: bash
+        env:
+          CACHE_ROOT: ${{ github.workspace }}/source
+          CACHE_KIND: toolchain
+          CACHE_KEY: ${{ steps.configure.outputs.cache_key }}
+          CACHE_AGE_IDENTITY: ${{ secrets.CACHE_AGE_IDENTITY }}
+          CACHE_HMAC_KEY: ${{ secrets.CACHE_HMAC_KEY }}
+          CACHE_WORK_ROOT: ${{ github.workspace }}/.cache-work
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/cloud-cache.py restore toolchain
+
       - name: Compile x86_64 firmware
+        if: github.event.inputs.mode == 'build'
         working-directory: source
         shell: bash
+        env:
+          BUILD_ROOT: ${{ github.workspace }}/source
         run: |
-          if ! make -C "$BUILD_ROOT" -j1 toolchain/kernel-headers/compile V=s > "$RUNNER_TEMP/kernel-headers-prime.log" 2>&1; then
-            cp "$RUNNER_TEMP/kernel-headers-prime.log" "$RUNNER_TEMP/build.log"
-            echo 'Private-source kernel header prerequisite failed. Detailed logs are withheld from public output.' >&2
-            exit 1
-          fi
-          if ! make -C "$BUILD_ROOT" -j1 tools/b43-tools/compile V=s > "$RUNNER_TEMP/b43-tools-prime.log" 2>&1; then
-            cp "$RUNNER_TEMP/b43-tools-prime.log" "$RUNNER_TEMP/build.log"
-            echo 'Private-source host tool prerequisite failed. Detailed logs are withheld from public output.' >&2
-            exit 1
-          fi
           if ! make -j4 BUILD_TIME_LOG="$GITHUB_WORKSPACE/build-time.tsv" > "$RUNNER_TEMP/build.log" 2>&1; then
-            if grep -q 'tools/b43-tools failed to build' "$RUNNER_TEMP/build.log"; then
-              if ! make -C "$BUILD_ROOT" -j1 tools/b43-tools/compile V=s > "$RUNNER_TEMP/b43-tools-retry.log" 2>&1; then
-                cat "$RUNNER_TEMP/b43-tools-retry.log" >> "$RUNNER_TEMP/build.log"
-                echo 'Private-source compilation failed. Detailed logs are withheld from public output.' >&2
-                exit 1
-              fi
-              if make -j4 BUILD_TIME_LOG="$GITHUB_WORKSPACE/build-time.tsv" > "$RUNNER_TEMP/build-resume.log" 2>&1; then
-                echo 'x86_64 firmware compilation passed after the serial b43-tools recovery.'
-                exit 0
-              fi
-              cat "$RUNNER_TEMP/build-resume.log" >> "$RUNNER_TEMP/build.log"
-            fi
             echo 'Private-source compilation failed. Detailed logs are withheld from public output.' >&2
             exit 1
           fi
@@ -164,33 +314,21 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          : > "$RUNNER_TEMP/build-errors.txt"
-          if [[ -s "$RUNNER_TEMP/kernel-headers-prime.log" ]]; then
-            tail -240 "$RUNNER_TEMP/kernel-headers-prime.log" >> "$RUNNER_TEMP/build-errors.txt"
-          fi
-          if [[ -s "$RUNNER_TEMP/b43-tools-prime.log" ]]; then
-            tail -240 "$RUNNER_TEMP/b43-tools-prime.log" >> "$RUNNER_TEMP/build-errors.txt"
-          fi
-          if [[ ! -s "$RUNNER_TEMP/build.log" ]]; then
-            : > "$RUNNER_TEMP/build.log"
-          fi
-          {
-            grep -n -i -E -C 10 'ERROR:|error:|fatal error:|failed to build|Error [0-9]+|No space left|Killed signal' "$RUNNER_TEMP/build.log" | tail -240 || true
-            if grep -q 'tools/b43-tools failed to build' "$RUNNER_TEMP/build.log"; then
-              if ! make -C "$GITHUB_WORKSPACE/source" -j1 tools/b43-tools/compile V=s > "$RUNNER_TEMP/b43-tools-retry.log" 2>&1; then
-                tail -220 "$RUNNER_TEMP/b43-tools-retry.log"
-              else
-                echo 'Single-threaded b43-tools retry passed.'
-              fi
+          error_file="$RUNNER_TEMP/build-errors.txt"
+          : > "$error_file"
+          for log_name in configure download host-tools toolchain build; do
+            log_file="$RUNNER_TEMP/$log_name.log"
+            if [[ -s "$log_file" ]]; then
+              printf '\n===== %s =====\n' "$log_name" >> "$error_file"
+              tail -240 "$log_file" >> "$error_file"
             fi
-          } >> "$RUNNER_TEMP/build-errors.txt"
-          if [[ ! -s "$RUNNER_TEMP/build-errors.txt" ]]; then
-            tail -160 "$RUNNER_TEMP/build.log" > "$RUNNER_TEMP/build-errors.txt"
+          done
+          if [[ ! -s "$error_file" ]]; then
+            printf 'Workflow failed before a build log was available.\n' > "$error_file"
           fi
-          go install filippo.io/age/cmd/age@v1.2.1
-          "$HOME/go/bin/age" -r 'age1tf7zey8km9q9a8esfext93s4jlemrclp37drvj32kmzmjrw4z5qqkdhens' \
-            -o "$GITHUB_WORKSPACE/build-errors.txt.age" "$RUNNER_TEMP/build-errors.txt"
-          rm -f "$RUNNER_TEMP/build-errors.txt"
+          age --encrypt --recipient 'age1tf7zey8km9q9a8esfext93s4jlemrclp37drvj32kmzmjrw4z5qqkdhens' \
+            --output "$GITHUB_WORKSPACE/build-errors.txt.age" "$error_file"
+          rm -f "$error_file"
 
       - name: Upload encrypted private build failure log
         if: failure()
@@ -204,10 +342,12 @@ jobs:
 
       - name: Encrypt release candidate
         id: package
+        if: github.event.inputs.mode == 'build'
         shell: bash
         env:
           SOURCE_SHA: ${{ steps.source.outputs.source_sha }}
           RELEASE_VERSION: ${{ steps.source.outputs.release_version }}
+          BUILD_ROOT: ${{ github.workspace }}/source
         run: |
           set -euo pipefail
           image_dir="$BUILD_ROOT/bin/targets/x86/64-glibc"
@@ -224,8 +364,7 @@ jobs:
           printf '%s\n' "$RELEASE_VERSION" > "$bundle_dir/release-version.txt"
           (cd "$bundle_dir" && sha256sum *.bin *.iso *.json > SHA256SUMS)
           (cd "$bundle_dir" && tar -czf "$RUNNER_TEMP/release.tar.gz" -- *.bin *.iso *.firmware_info.json SHA256SUMS source-ref.txt release-version.txt)
-          go install filippo.io/age/cmd/age@v1.2.1
-          "$HOME/go/bin/age" -r 'age1tf7zey8km9q9a8esfext93s4jlemrclp37drvj32kmzmjrw4z5qqkdhens' \
+          age --encrypt --recipient 'age1tf7zey8km9q9a8esfext93s4jlemrclp37drvj32kmzmjrw4z5qqkdhens' \
             -o "$GITHUB_WORKSPACE/release.tar.gz.age" "$RUNNER_TEMP/release.tar.gz"
           (cd "$GITHUB_WORKSPACE" && sha256sum release.tar.gz.age > release.tar.gz.age.sha256)
           artifact_name="dreamingos-x86_64-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
@@ -234,6 +373,7 @@ jobs:
           rm -rf "$bundle_dir"
 
       - name: Upload encrypted artifact
+        if: github.event.inputs.mode == 'build'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: ${{ steps.package.outputs.artifact_name }}
