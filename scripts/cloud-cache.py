@@ -25,8 +25,15 @@ KINDS = {
     "tools": {
         "manifest_prefix": "openwrt-tools",
         "prefix": "openwrt-tools",
-        "paths": ["staging_dir/host"],
-        "stamps": ["staging_dir/host/stamp/.tools_compile_"],
+        "paths": [
+            "staging_dir/host",
+            "build_dir/host/stamp",
+            "staging_dir/toolchain-x86_64_gcc-16.1.0_glibc",
+        ],
+        "stamps": [
+            "staging_dir/host/stamp/.tools_compile_",
+            "staging_dir/toolchain-x86_64_gcc-16.1.0_glibc/stamp/.toolchain_compile",
+        ],
     },
     "toolchain": {
         "manifest_prefix": "openwrt-toolchain",
@@ -79,6 +86,11 @@ def save_cache(kind, repository, cache_root, cache_key, identity, work_dir):
     for relative_path in config["paths"]:
         if not (cache_root / relative_path).exists():
             raise RuntimeError(f"Cache input is missing: {relative_path}")
+    for relative_path in config["paths"]:
+        if (cache_root / relative_path).is_file():
+            continue
+        if not any((cache_root / relative_path).iterdir()):
+            raise RuntimeError(f"Cache input directory is empty: {relative_path}")
     if kind == "tools":
         hostpkg = cache_root / "staging_dir/hostpkg"
     for stamp in config.get("stamps", []):
@@ -88,6 +100,10 @@ def save_cache(kind, repository, cache_root, cache_key, identity, work_dir):
                 raise RuntimeError(f"Cache input is missing its OpenWrt install stamp: {stamp}")
         elif not (cache_root / stamp).is_file():
             raise RuntimeError(f"Cache input is missing its OpenWrt install stamp: {stamp}")
+    if kind == "tools":
+        toolchain_stamp = cache_root / "staging_dir/toolchain-x86_64_gcc-16.1.0_glibc/stamp/.gcc_final_installed"
+        if not toolchain_stamp.is_file():
+            raise RuntimeError("host-tools prebuild must include the x86_64 GCC toolchain install")
     target_stamp = config.get("target_stamp")
     if target_stamp and not (cache_root / target_stamp).is_file():
         raise RuntimeError(f"Cache input is missing its OpenWrt target staging marker: {target_stamp}")
@@ -224,10 +240,7 @@ def restore_cache(kind, repository, cache_root, cache_key, identity, work_dir):
     manifests = sorted(
         [asset["name"] for asset in release["assets"]
          if asset["name"].startswith(manifest_prefix) and asset["name"].endswith(".manifest")],
-        key=lambda value: (
-            int(re.search(r"run-([0-9]+)-([0-9]+)\.manifest$", value).group(1)),
-            int(re.search(r"run-([0-9]+)-([0-9]+)\.manifest$", value).group(2)),
-        ),
+        key=lambda value: tuple(map(int, re.search(r"run-([0-9]+)-([0-9]+)\.manifest$", value).groups())),
         reverse=True,
     )
     manifest_path = None
@@ -378,6 +391,7 @@ def rebase_install_stamps(kind, cache_root):
         stamp.touch()
     if kind == "tools":
         (cache_root / "staging_dir/host/.prepared").touch()
+        (cache_root / "staging_dir/toolchain-x86_64_gcc-16.1.0_glibc/stamp/.gcc_final_installed").touch()
     if kind == "toolchain":
         (cache_root / "staging_dir/target-x86_64_glibc/.prepared").touch()
 
