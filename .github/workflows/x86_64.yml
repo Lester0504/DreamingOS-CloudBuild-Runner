@@ -170,6 +170,7 @@ jobs:
           CACHE_WORK_ROOT: ${{ github.workspace }}/.cache-work
           CACHE_ALLOW_INCOMPLETE: 'true'
           GH_TOKEN: ${{ github.token }}
+        working-directory: runner-tools
         run: |
           if python3 scripts/cloud-cache.py restore downloads; then
             exit 0
@@ -203,6 +204,7 @@ jobs:
           CACHE_WORK_ROOT: ${{ github.workspace }}/.cache-work
           CACHE_COMPLETE: ${{ steps.downloads.outcome == 'success' && 'true' || 'false' }}
           GH_TOKEN: ${{ github.token }}
+        working-directory: runner-tools
         run: python3 scripts/cloud-cache.py save downloads
 
       - name: Restore complete package download cache
@@ -216,6 +218,7 @@ jobs:
           CACHE_HMAC_KEY: ${{ secrets.CACHE_HMAC_KEY }}
           CACHE_WORK_ROOT: ${{ github.workspace }}/.cache-work
           GH_TOKEN: ${{ github.token }}
+        working-directory: runner-tools
         run: python3 scripts/cloud-cache.py restore downloads
 
       - name: Build host tools
@@ -247,6 +250,7 @@ jobs:
           CACHE_WORK_ROOT: ${{ github.workspace }}/.cache-work
           CACHE_COMPLETE: 'true'
           GH_TOKEN: ${{ github.token }}
+        working-directory: runner-tools
         run: python3 scripts/cloud-cache.py save tools
 
       - name: Restore prebuilt host tools
@@ -260,6 +264,7 @@ jobs:
           CACHE_HMAC_KEY: ${{ secrets.CACHE_HMAC_KEY }}
           CACHE_WORK_ROOT: ${{ github.workspace }}/.cache-work
           GH_TOKEN: ${{ github.token }}
+        working-directory: runner-tools
         run: python3 scripts/cloud-cache.py restore tools
 
       - name: Build x86_64 toolchain
@@ -291,6 +296,7 @@ jobs:
           CACHE_WORK_ROOT: ${{ github.workspace }}/.cache-work
           CACHE_COMPLETE: 'true'
           GH_TOKEN: ${{ github.token }}
+        working-directory: runner-tools
         run: python3 scripts/cloud-cache.py save toolchain
 
       - name: Restore prebuilt x86_64 toolchain
@@ -304,6 +310,7 @@ jobs:
           CACHE_HMAC_KEY: ${{ secrets.CACHE_HMAC_KEY }}
           CACHE_WORK_ROOT: ${{ github.workspace }}/.cache-work
           GH_TOKEN: ${{ github.token }}
+        working-directory: runner-tools
         run: python3 scripts/cloud-cache.py restore toolchain
 
       - name: Compile x86_64 firmware
