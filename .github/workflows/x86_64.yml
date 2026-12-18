@@ -87,6 +87,8 @@ jobs:
             grep -q "^PKG_MIRROR_HASH:=$old_b43_hash$" tools/b43-tools/Makefile
             sed -i "s/^PKG_MIRROR_HASH:=$old_b43_hash$/PKG_MIRROR_HASH:=$new_b43_hash/" tools/b43-tools/Makefile
             grep -q "^PKG_MIRROR_HASH:=$new_b43_hash$" tools/b43-tools/Makefile
+            mkdir -p "$RUNNER_TEMP/disabled-kernel-patches"
+            mv target/linux/generic/pending-7.4/791-tg3-Fix-DMA-allocations-on-57766-devices.patch "$RUNNER_TEMP/disabled-kernel-patches/"
             sed -i '/^CONFIG_DREAMINGWRT_RELEASE_SIGNING_KEY=/d; /^CONFIG_DREAMINGWRT_RELEASE_KEY_ID=/d' .config
             grep -q '^CONFIG_TARGET_x86_64_DEVICE_generic=y$' .config
             grep -q '^CONFIG_LINUX_7_4=y$' .config
