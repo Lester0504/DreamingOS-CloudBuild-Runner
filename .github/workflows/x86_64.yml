@@ -129,6 +129,11 @@ jobs:
         working-directory: source
         shell: bash
         run: |
+          if ! make -C "$BUILD_ROOT" -j1 toolchain/kernel-headers/compile V=s > "$RUNNER_TEMP/kernel-headers-prime.log" 2>&1; then
+            cp "$RUNNER_TEMP/kernel-headers-prime.log" "$RUNNER_TEMP/build.log"
+            echo 'Private-source kernel header prerequisite failed. Detailed logs are withheld from public output.' >&2
+            exit 1
+          fi
           if ! make -C "$BUILD_ROOT" -j1 tools/b43-tools/compile V=s > "$RUNNER_TEMP/b43-tools-prime.log" 2>&1; then
             cp "$RUNNER_TEMP/b43-tools-prime.log" "$RUNNER_TEMP/build.log"
             echo 'Private-source host tool prerequisite failed. Detailed logs are withheld from public output.' >&2
@@ -158,6 +163,9 @@ jobs:
         run: |
           set -euo pipefail
           : > "$RUNNER_TEMP/build-errors.txt"
+          if [[ -s "$RUNNER_TEMP/kernel-headers-prime.log" ]]; then
+            tail -240 "$RUNNER_TEMP/kernel-headers-prime.log" >> "$RUNNER_TEMP/build-errors.txt"
+          fi
           if [[ -s "$RUNNER_TEMP/b43-tools-prime.log" ]]; then
             tail -240 "$RUNNER_TEMP/b43-tools-prime.log" >> "$RUNNER_TEMP/build-errors.txt"
           fi
