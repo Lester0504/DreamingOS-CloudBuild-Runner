@@ -90,6 +90,7 @@ jobs:
             python3-pyelftools python3-setuptools qemu-utils rsync swig time unzip wget \
             xz-utils zlib1g-dev zstd nodejs npm > "$RUNNER_TEMP/apt-install.log" 2>&1
           cp scripts/filter-x86-config.py "$RUNNER_TEMP/filter-x86-config.py"
+          cp scripts/allow-recursive-kconfig.py "$RUNNER_TEMP/allow-recursive-kconfig.py"
 
       - name: Configure x86_64 and custom feeds
         id: configure
@@ -125,9 +126,10 @@ jobs:
               printf 'src-link %s %s\n' "$name" "$source_path" >> feeds.conf
             done < feeds.conf.cloud
             ./scripts/feeds update -a
+            python3 "${RUNNER_TEMP}/filter-x86-config.py" "$PWD" "$RUNNER_TEMP/disabled-x86-packages"
+            python3 "${RUNNER_TEMP}/allow-recursive-kconfig.py" "$PWD"
             ./scripts/feeds install -a
             make prepare-tmpinfo RECURSIVE_DEP_IS_ERROR=0
-            python3 "${RUNNER_TEMP}/filter-x86-config.py" "$PWD" "$RUNNER_TEMP/disabled-x86-packages"
             KCONFIG_RECURSIVE_IS_ERROR=0 make defconfig RECURSIVE_DEP_IS_ERROR=0
             grep -q '^CONFIG_TARGET_x86_64_DEVICE_generic=y$' .config
             ! grep -q '^CONFIG_DREAMINGWRT_RELEASE_SIGNING_KEY=' .config
