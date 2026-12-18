@@ -234,7 +234,7 @@ jobs:
           CACHE_WORK_ROOT: ${{ github.workspace }}/.cache-work
           GH_TOKEN: ${{ github.token }}
         run: |
-          if ! make -C "$BUILD_ROOT" -j4 tools/install > "$RUNNER_TEMP/host-tools.log" 2>&1; then
+          if ! timeout 300m make -C "$BUILD_ROOT" -j4 tools/install > "$RUNNER_TEMP/host-tools.log" 2>&1; then
             echo 'Private-source host-tools prebuild failed. Details are encrypted.' >&2
             exit 1
           fi
@@ -280,7 +280,7 @@ jobs:
           CACHE_WORK_ROOT: ${{ github.workspace }}/.cache-work
           GH_TOKEN: ${{ github.token }}
         run: |
-          if ! make -C "$BUILD_ROOT" -j4 toolchain/install target/compile > "$RUNNER_TEMP/toolchain.log" 2>&1; then
+          if ! timeout 300m make -C "$BUILD_ROOT" -j4 toolchain/install > "$RUNNER_TEMP/toolchain.log" 2>&1; then
             echo 'Private-source toolchain prebuild failed. Details are encrypted.' >&2
             exit 1
           fi

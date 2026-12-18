@@ -38,7 +38,6 @@ KINDS = {
         "paths": [
             "staging_dir/target-x86_64_glibc",
             "staging_dir/toolchain-x86_64_gcc-16.1.0_glibc",
-            "build_dir/toolchain-x86_64_gcc-16.1.0_glibc",
         ],
         "stamps": [
             "staging_dir/toolchain-x86_64_gcc-16.1.0_glibc/stamp/.toolchain_compile",
@@ -342,8 +341,6 @@ def restore_cache(kind, repository, cache_root, cache_key, identity, work_dir):
             raise RuntimeError("Cache archive contains an unexpected path")
         if kind == "tools" and "stamp" in archive_path.parts and archive_path.name.startswith(".tools_compile_"):
             continue
-        if kind == "tools" and "stamp" in archive_path.parts and archive_path.parts[0] == "build_dir":
-            continue
         if kind == "toolchain" and archive_path.name == ".toolchain_compile":
             continue
     run([
@@ -395,7 +392,6 @@ def rebase_install_stamps(kind, cache_root):
     if kind == "tools":
         (cache_root / "staging_dir/host/.prepared").touch()
     if kind == "toolchain":
-        (cache_root / "build_dir/toolchain-x86_64_gcc-16.1.0_glibc/stamp/.gcc_final_installed").touch()
         (cache_root / "staging_dir/target-x86_64_glibc/.prepared").touch()
 
 
