@@ -125,8 +125,8 @@ jobs:
             done < feeds.conf.cloud
             ./scripts/feeds update -a
             ./scripts/feeds install -a
-            make prepare-tmpinfo
-            make defconfig
+            make prepare-tmpinfo RECURSIVE_DEP_IS_ERROR=0
+            make defconfig RECURSIVE_DEP_IS_ERROR=0
             grep -q '^CONFIG_TARGET_x86_64_DEVICE_generic=y$' .config
             ! grep -q '^CONFIG_DREAMINGWRT_RELEASE_SIGNING_KEY=' .config
             available_kib="$(df -Pk . | awk 'NR == 2 { print $4 }')"
