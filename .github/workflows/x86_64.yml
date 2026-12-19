@@ -313,6 +313,7 @@ jobs:
         run: python3 scripts/cloud-cache.py restore toolchain
 
       - name: Compile x86_64 firmware
+        id: compile
         if: github.event.inputs.mode == 'build'
         working-directory: source
         shell: bash
@@ -325,6 +326,16 @@ jobs:
           fi
           echo 'x86_64 firmware compilation passed.'
 
+      - name: Diagnose target/linux serially
+        if: failure() && steps.compile.outcome == 'failure'
+        working-directory: source
+        shell: bash
+        run: |
+          set +e
+          timeout 240m make target/linux/compile -j1 V=s > "$RUNNER_TEMP/target-linux-serial.log" 2>&1
+          printf 'target/linux serial diagnostic exit=%s\n' "$?" >> "$RUNNER_TEMP/target-linux-serial.log"
+          exit 0
+
       - name: Encrypt private build failure log
         if: failure()
         shell: bash
@@ -332,7 +343,7 @@ jobs:
           set -euo pipefail
           error_file="$RUNNER_TEMP/build-errors.txt"
           : > "$error_file"
-          for log_name in configure download host-tools toolchain build; do
+          for log_name in configure download host-tools toolchain build target-linux-serial; do
             log_file="$RUNNER_TEMP/$log_name.log"
             if [[ -s "$log_file" ]]; then
               printf '\n===== %s =====\n' "$log_name" >> "$error_file"
