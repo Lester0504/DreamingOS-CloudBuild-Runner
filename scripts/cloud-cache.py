@@ -37,7 +37,7 @@ KINDS = {
             "staging_dir/toolchain-x86_64_gcc-16.1.0_glibc",
         ],
         "stamps": [
-            "staging_dir/toolchain-x86_64_gcc-16.1.0_glibc/stamp/.toolchain_compile",
+            "staging_dir/toolchain-x86_64_gcc-16.1.0_glibc/stamp/.gcc_final_installed",
         ],
     },
 }
