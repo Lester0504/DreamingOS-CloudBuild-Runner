@@ -26,9 +26,7 @@ KINDS = {
         "prefix": "openwrt-tools",
         "paths": [
             "staging_dir/host",
-        ],
-        "stamps": [
-            "staging_dir/host/stamp/.tools_compile_",
+            "build_dir/host",
         ],
     },
     "toolchain": {
@@ -338,8 +336,6 @@ def restore_cache(kind, repository, cache_root, cache_key, identity, work_dir):
             raise RuntimeError("Cache archive contains an unsafe path")
         if not any(archive_path == allowed or allowed in archive_path.parents for allowed in allowed_paths):
             raise RuntimeError("Cache archive contains an unexpected path")
-        if kind == "tools" and "stamp" in archive_path.parts and archive_path.name.startswith(".tools_compile_"):
-            continue
         if kind == "toolchain" and archive_path.name == ".toolchain_compile":
             continue
     run([
@@ -375,6 +371,8 @@ def authenticate_manifest(fields, cache_key):
 
 
 def rebase_install_stamps(kind, cache_root):
+    if kind == "tools":
+        return
     if not KINDS[kind].get("stamps"):
         return
     stamps = []
