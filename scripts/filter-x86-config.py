@@ -32,10 +32,6 @@ def main():
         "kiddin9/frpc-next",
         "kiddin9/luci-app-frpc-next",
         "kiddin9/tailscale-next",
-        "luci/luci-app-tailscale-community",
-        "luci/luci-app-cloudflared",
-        "luci/luci-app-frpc",
-        "luci/luci-app-ssr-plus",
         "kiddin9/cloudflared-next",
         "kiddin9/luci-app-cloudflared-next",
         "kiddin9/wwand-rsim",
@@ -82,6 +78,8 @@ def main():
         "feed-sources/kiddin9/luci-app-easytier-next",
         "feed-sources/kiddin9/luci-app-frpc-next",
         "feed-sources/kiddin9/frpc-next",
+        "feed-sources/kiddin9/mihomo-alpha",
+        "feed-sources/kiddin9/mihomo-meta",
         "feed-sources/kiddin9/luci-app-cloudflared-next",
         "feed-sources/kiddin9/luci-app-easytier-next",
         "feed-sources/kiddin9/luci-app-ssserver-next",
@@ -89,8 +87,6 @@ def main():
         "feed-sources/packages/net/cloudflared",
         "feed-sources/packages/net/tailscale",
         "feed-sources/packages/sound/squeezelite",
-        "feed-sources/luci/applications/luci-app-cloudflared",
-        "feed-sources/luci/applications/luci-app-tailscale-community",
     )
     for relative_path in conflicts:
         path = source_root / relative_path

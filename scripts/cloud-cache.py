@@ -26,7 +26,6 @@ KINDS = {
         "prefix": "openwrt-tools",
         "paths": [
             "staging_dir/host",
-            "build_dir/host/stamp",
         ],
         "stamps": [
             "staging_dir/host/stamp/.tools_compile_",

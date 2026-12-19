@@ -37,13 +37,11 @@ KCONFIG_RECURSIVE_IS_ERROR=0 OPENWRT_ALLOW_RECURSIVE_DEPS=1 make defconfig RECUR
 grep -q '^CONFIG_TARGET_x86_64_DEVICE_generic=y$' .config
 ! grep -q '^CONFIG_DREAMINGWRT_RELEASE_SIGNING_KEY=' .config
 source_sha="$(git rev-parse HEAD)"
-config_sha="$(sha256sum .config | awk '{print $1}')"
 feed_sha="$(for feed in feeds/*; do
   [[ -e "$feed/.git" ]] || continue
-  printf '%s:%s\\n' "${feed##*/}" "$(git -C "$feed" rev-parse HEAD)"
+  printf '%s:%s\n' "${feed##*/}" "$(git -C "$feed" rev-parse HEAD)"
 done | LC_ALL=C sort | sha256sum | awk '{print $1}')"
-host_fingerprint="$(cat /etc/os-release; ldd --version | head -1; gcc --version | head -1; make --version | head -1)"
-cache_key="$(printf '%s\\n%s\\n%s\\n%s\\n%s\\n' "$source_sha" "$config_sha" "$feed_sha" "$host_fingerprint" "${GITHUB_SHA:-local}" | openssl dgst -sha256 -hmac "${CACHE_HMAC_KEY:-local}" | awk '{print $NF}')"
+cache_key="$(printf '%s\\n%s\\n' "$source_sha" "$feed_sha" | openssl dgst -sha256 -hmac "${CACHE_HMAC_KEY:-local}" | awk '{print $NF}')"
 printf 'cache_key=%s\\n' "$cache_key" >> "$GITHUB_OUTPUT"
 printf 'BUILD_ROOT=%s\\n' "$PWD" >> "$GITHUB_ENV"
 echo 'Private-source x86_64 configuration passed.'

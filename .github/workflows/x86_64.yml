@@ -148,14 +148,11 @@ jobs:
           fi
           echo 'Private-source configuration passed.'
           source_sha="$(git rev-parse HEAD)"
-          config_sha="$(sha256sum .config | awk '{print $1}')"
-          workflow_sha="$(git -C "$GITHUB_WORKSPACE/runner-tools" rev-parse HEAD)"
           feed_sha="$(for feed in feeds/*; do
             [[ -e "$feed/.git" ]] || continue
             printf '%s:%s\n' "${feed##*/}" "$(git -C "$feed" rev-parse HEAD)"
           done | LC_ALL=C sort | sha256sum | awk '{print $1}')"
-          host_fingerprint="$(cat /etc/os-release; ldd --version | head -1; gcc --version | head -1; make --version | head -1)"
-          cache_key="$(printf '%s\n%s\n%s\n%s\n%s\n' "$source_sha" "$config_sha" "$feed_sha" "$host_fingerprint" "$workflow_sha" | openssl dgst -sha256 -hmac "$CACHE_HMAC_KEY" | awk '{print $NF}')"
+          cache_key="$(printf '%s\n%s\n' "$source_sha" "$feed_sha" | openssl dgst -sha256 -hmac "$CACHE_HMAC_KEY" | awk '{print $NF}')"
           printf 'cache_key=%s\n' "$cache_key" >> "$GITHUB_OUTPUT"
 
       - name: Restore any prior package downloads
@@ -222,6 +219,7 @@ jobs:
         run: python3 scripts/cloud-cache.py restore downloads
 
       - name: Build host tools
+        id: host_tools
         if: github.event.inputs.mode == 'tools'
         shell: bash
         env:
@@ -239,7 +237,8 @@ jobs:
             exit 1
           fi
       - name: Save encrypted host-tools cache
-        if: github.event.inputs.mode == 'tools'
+        if: always() && github.event.inputs.mode == 'tools' && steps.configure.outcome == 'success' && steps.host_tools.outcome == 'success'
+        id: save_tools
         shell: bash
         env:
           CACHE_ROOT: ${{ github.workspace }}/source
