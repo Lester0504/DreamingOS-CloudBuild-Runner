@@ -135,18 +135,7 @@ jobs:
             ./scripts/feeds update -a
             python3 "${RUNNER_TEMP}/filter-x86-config.py" "$PWD" "$RUNNER_TEMP/disabled-x86-packages"
             python3 "${RUNNER_TEMP}/allow-recursive-kconfig.py" "$PWD"
-            python3 - "$PWD/include/kernel-defaults.mk" <<'PY'
-            from pathlib import Path
-            import sys
-
-            path = Path(sys.argv[1])
-            text = path.read_text(encoding="utf-8")
-            old = "\tcp $(TOPDIR)/.vermagic $(LINUX_DIR)/.vermagic\n"
-            new = "\tgrep '=[ym]' $(LINUX_DIR)/.config.set | LC_ALL=C sort | $(MKHASH) md5 > $(LINUX_DIR)/.vermagic\n"
-            if text.count(old) != 1:
-                raise SystemExit("OpenWrt kernel defaults did not contain the expected vermagic copy rule")
-            path.write_text(text.replace(old, new), encoding="utf-8")
-            PY
+            python3 "$GITHUB_WORKSPACE/runner-tools/scripts/prepare-kernel-vermagic.py" "$PWD/include/kernel-defaults.mk"
             grep -q "grep '=[ym]' \$(LINUX_DIR)/.config.set.*\$(MKHASH) md5 > \$(LINUX_DIR)/.vermagic" include/kernel-defaults.mk
             ./scripts/feeds install -a
             make prepare-tmpinfo RECURSIVE_DEP_IS_ERROR=0
