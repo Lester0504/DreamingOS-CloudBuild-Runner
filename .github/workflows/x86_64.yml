@@ -385,6 +385,23 @@ jobs:
           compression-level: 0
           retention-days: 7
 
+      - name: Upload encrypted diagnostics to the public cache release
+        if: failure() || github.event.inputs.mode == 'parity'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          diagnostic="$GITHUB_WORKSPACE/build-errors.txt.age"
+          test -s "$diagnostic"
+          gh release view openwrt-x86_64-cache --repo "$GITHUB_REPOSITORY" >/dev/null
+          asset_name="dreamingos-diagnostic-$GITHUB_RUN_ID.age"
+          gh release upload openwrt-x86_64-cache "$diagnostic#$asset_name" \
+            --repo "$GITHUB_REPOSITORY" --clobber
+          uploaded="$(gh release view openwrt-x86_64-cache --repo "$GITHUB_REPOSITORY" \
+            --json assets --jq '.assets[].name' | grep -Fx "$asset_name")"
+          test "$uploaded" = "$asset_name"
+
       - name: Encrypt release candidate
         id: package
         if: github.event.inputs.mode == 'build-full'
