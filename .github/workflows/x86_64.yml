@@ -394,7 +394,7 @@ jobs:
           set -euo pipefail
           diagnostic="$GITHUB_WORKSPACE/build-errors.txt.age"
           test -s "$diagnostic"
-          asset_name="dreamingos-diagnostic-$GITHUB_RUN_ID.age"
+          asset_name="dreamingos-diagnostic-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.age"
           release_id="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/openwrt-x86_64-cache" --jq '.id')"
           [[ "$release_id" =~ ^[0-9]+$ ]]
           upload_url="https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$release_id/assets?name=$asset_name"
