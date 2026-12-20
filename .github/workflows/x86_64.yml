@@ -5,15 +5,16 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: Cache preparation or firmware build phase
+        description: Cache phase, parity check, or full x86_64 build
         required: true
         type: choice
         options:
+          - parity
           - downloads
           - tools
           - toolchain
-          - build
-        default: build
+          - build-full
+        default: build-full
 
 permissions:
   contents: read
@@ -96,8 +97,7 @@ jobs:
             perl pkgconf python3 python3-cryptography python3-dev python3-packaging \
             python3-pyelftools python3-setuptools qemu-utils rsync swig time unzip wget \
             xz-utils zlib1g-dev zstd nodejs npm > "$RUNNER_TEMP/apt-install.log" 2>&1
-          cp "$GITHUB_WORKSPACE/runner-tools/scripts/filter-x86-config.py" "$RUNNER_TEMP/filter-x86-config.py"
-          cp "$GITHUB_WORKSPACE/runner-tools/scripts/allow-recursive-kconfig.py" "$RUNNER_TEMP/allow-recursive-kconfig.py"
+          cp "${GITHUB_WORKSPACE}/runner-tools/scripts/allow-recursive-kconfig.py" "${RUNNER_TEMP}/allow-recursive-kconfig.py"
 
       - name: Configure x86_64 and custom feeds
         id: configure
@@ -106,25 +106,21 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           CACHE_HMAC_KEY: ${{ secrets.CACHE_HMAC_KEY }}
+          CLOUD_BUILD_MODE: ${{ github.event.inputs.mode }}
         run: |
           set -euo pipefail
           if ! (
             set -euo pipefail
             cp config/x86_64.config .config
-            old_b43_hash='dad47e90cd3db70663656f5ee37a9cab97d4c59a63788cf7b50c5988304ae23e'
-            new_b43_hash='e1f6b289892345d81f67a974f572cc3dee33894bd2b5a646e934d018bfe53ab8'
-            grep -q "^PKG_MIRROR_HASH:=$old_b43_hash$" tools/b43-tools/Makefile
-            sed -i "s/^PKG_MIRROR_HASH:=$old_b43_hash$/PKG_MIRROR_HASH:=$new_b43_hash/" tools/b43-tools/Makefile
-            grep -q "^PKG_MIRROR_HASH:=$new_b43_hash$" tools/b43-tools/Makefile
-            mkdir -p "$RUNNER_TEMP/disabled-kernel-patches"
-            mv target/linux/generic/pending-7.4/791-tg3-Fix-DMA-allocations-on-57766-devices.patch "$RUNNER_TEMP/disabled-kernel-patches/"
-            sed -i '/^CONFIG_DREAMINGWRT_RELEASE_SIGNING_KEY=/d; /^CONFIG_DREAMINGWRT_RELEASE_KEY_ID=/d' .config
+            sed -i '/^CONFIG_DREAMINGWRT_RELEASE_SIGNING_KEY=/d' .config
             grep -q '^CONFIG_TARGET_x86_64_DEVICE_generic=y$' .config
             grep -q '^CONFIG_LINUX_7_4=y$' .config
             ! grep -q '^CONFIG_DREAMINGWRT_RELEASE_SIGNING_KEY=' .config
-            find package/lester -type f -name '*.seed' \
-              -exec sed -i '/^CONFIG_DREAMINGWRT_RELEASE_SIGNING_KEY=/d; /^CONFIG_DREAMINGWRT_RELEASE_KEY_ID=/d' {} +
-            rm -f files/etc/init.d/nfsmount files/etc/ssh/sshd_config files/etc/uci-defaults/99-init-lester
+            if [[ "$CLOUD_BUILD_MODE" == build-full ]]; then
+              find package/lester -type f -name '*.seed' \
+                -exec sed -i '/^CONFIG_DREAMINGWRT_RELEASE_SIGNING_KEY=/d' {} +
+              rm -f files/etc/init.d/nfsmount files/etc/ssh/sshd_config files/etc/uci-defaults/99-init-lester
+            fi
             : > feeds.conf
             while read -r kind name source_path; do
               [[ "$kind" == src-link ]] || continue
@@ -133,22 +129,33 @@ jobs:
               printf 'src-link %s %s\n' "$name" "$source_path" >> feeds.conf
             done < feeds.conf.cloud
             ./scripts/feeds update -a
-            python3 "${RUNNER_TEMP}/filter-x86-config.py" "$PWD" "$RUNNER_TEMP/disabled-x86-packages"
             python3 "${RUNNER_TEMP}/allow-recursive-kconfig.py" "$PWD"
-            python3 "$GITHUB_WORKSPACE/runner-tools/scripts/prepare-kernel-vermagic.py" "$PWD/include/kernel-defaults.mk"
-            grep -q "grep '=[ym]' \$(LINUX_DIR)/.config.set.*\$(MKHASH) md5 > \$(LINUX_DIR)/.vermagic" include/kernel-defaults.mk
+            if [[ "$CLOUD_BUILD_MODE" == build-full ]]; then
+              python3 "$GITHUB_WORKSPACE/runner-tools/scripts/prepare-kernel-vermagic.py" "$PWD/include/kernel-defaults.mk"
+              grep -q "grep '=[ym]' \$(LINUX_DIR)/.config.set.*\$(MKHASH) md5 > \$(LINUX_DIR)/.vermagic" include/kernel-defaults.mk
+            fi
             ./scripts/feeds install -a
-            make prepare-tmpinfo RECURSIVE_DEP_IS_ERROR=0
-            KCONFIG_RECURSIVE_IS_ERROR=0 make defconfig RECURSIVE_DEP_IS_ERROR=0
+            OPENWRT_ALLOW_RECURSIVE_DEPS=1 make prepare-tmpinfo RECURSIVE_DEP_IS_ERROR=0
+            OPENWRT_ALLOW_RECURSIVE_DEPS=1 KCONFIG_RECURSIVE_IS_ERROR=0 make defconfig RECURSIVE_DEP_IS_ERROR=0
             grep -q '^CONFIG_TARGET_x86_64_DEVICE_generic=y$' .config
             ! grep -q '^CONFIG_DREAMINGWRT_RELEASE_SIGNING_KEY=' .config
+            compare_mode=report
+            if [[ "$CLOUD_BUILD_MODE" == build-full ]]; then compare_mode=exact; fi
+            python3 "$GITHUB_WORKSPACE/runner-tools/scripts/compare-x86-config.py" \
+              "$GITHUB_WORKSPACE/runner-tools/config/31.6-x86.expected" \
+              .config "$GITHUB_WORKSPACE/config-delta" "$compare_mode" \
+              > "${RUNNER_TEMP}/config-compare-summary.log"
             available_kib="$(df -Pk . | awk 'NR == 2 { print $4 }')"
             (( available_kib >= 20971520 ))
           ) > "$RUNNER_TEMP/configure.log" 2>&1; then
             echo 'Private-source configuration failed. Detailed logs are withheld from public output.' >&2
             exit 1
           fi
-          echo 'Private-source configuration passed.'
+          if [[ "$CLOUD_BUILD_MODE" == parity ]]; then
+            echo 'Configuration resolved. The parity report is encrypted for the private maintainer.'
+          else
+            echo 'Resolved x86_64 configuration matches the unsigned 31.6 profile.'
+          fi
           source_sha="$(git rev-parse HEAD)"
           feed_sha="$(for feed in feeds/*; do
             [[ -e "$feed/.git" ]] || continue
@@ -207,7 +214,7 @@ jobs:
         run: python3 scripts/cloud-cache.py save downloads
 
       - name: Restore complete package download cache
-        if: github.event.inputs.mode == 'tools' || github.event.inputs.mode == 'toolchain' || github.event.inputs.mode == 'build'
+        if: github.event.inputs.mode == 'tools' || github.event.inputs.mode == 'toolchain' || github.event.inputs.mode == 'build-full'
         shell: bash
         env:
           CACHE_ROOT: ${{ github.workspace }}/source
@@ -255,7 +262,7 @@ jobs:
         run: python3 scripts/cloud-cache.py save tools
 
       - name: Restore prebuilt host tools
-        if: github.event.inputs.mode == 'toolchain' || github.event.inputs.mode == 'build'
+        if: github.event.inputs.mode == 'toolchain' || github.event.inputs.mode == 'build-full'
         shell: bash
         env:
           CACHE_ROOT: ${{ github.workspace }}/source
@@ -301,7 +308,7 @@ jobs:
         run: python3 scripts/cloud-cache.py save toolchain
 
       - name: Restore prebuilt x86_64 toolchain
-        if: github.event.inputs.mode == 'build'
+        if: github.event.inputs.mode == 'build-full'
         shell: bash
         env:
           CACHE_ROOT: ${{ github.workspace }}/source
@@ -316,7 +323,7 @@ jobs:
 
       - name: Compile x86_64 firmware
         id: compile
-        if: github.event.inputs.mode == 'build'
+        if: github.event.inputs.mode == 'build-full'
         working-directory: source
         shell: bash
         env:
@@ -339,17 +346,24 @@ jobs:
           exit 0
 
       - name: Encrypt private build failure log
-        if: failure()
+        if: failure() || github.event.inputs.mode != 'build-full'
         shell: bash
         run: |
           set -euo pipefail
           error_file="$RUNNER_TEMP/build-errors.txt"
           : > "$error_file"
-          for log_name in configure download host-tools toolchain build target-linux-serial; do
+          for log_name in configure config-compare-summary download host-tools toolchain build target-linux-serial; do
             log_file="$RUNNER_TEMP/$log_name.log"
             if [[ -s "$log_file" ]]; then
               printf '\n===== %s =====\n' "$log_name" >> "$error_file"
               tail -240 "$log_file" >> "$error_file"
+            fi
+          done
+          for delta_name in config-delta.tsv config-delta.json; do
+            delta_file="$GITHUB_WORKSPACE/$delta_name"
+            if [[ -s "$delta_file" ]]; then
+              printf '\n===== %s =====\n' "$delta_name" >> "$error_file"
+              cat "$delta_file" >> "$error_file"
             fi
           done
           if [[ ! -s "$error_file" ]]; then
@@ -362,18 +376,18 @@ jobs:
           rm -f "$error_file"
 
       - name: Upload encrypted private build failure log
-        if: failure()
+        if: failure() || github.event.inputs.mode != 'build-full'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: dreamingos-diagnostic-${{ github.run_id }}-${{ github.run_attempt }}
           path: build-errors.txt.age
           if-no-files-found: error
           compression-level: 0
-          retention-days: 1
+          retention-days: 7
 
       - name: Encrypt release candidate
         id: package
-        if: github.event.inputs.mode == 'build'
+        if: github.event.inputs.mode == 'build-full'
         shell: bash
         env:
           SOURCE_SHA: ${{ steps.source.outputs.source_sha }}
@@ -404,7 +418,7 @@ jobs:
           rm -rf "$bundle_dir"
 
       - name: Upload encrypted artifact
-        if: github.event.inputs.mode == 'build'
+        if: github.event.inputs.mode == 'build-full'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: ${{ steps.package.outputs.artifact_name }}
