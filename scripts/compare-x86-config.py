@@ -87,6 +87,11 @@ def main() -> int:
     print(json.dumps(metadata, sort_keys=True))
     mode = sys.argv[4] if len(sys.argv) == 5 else "exact"
     if mode == "report":
+        for symbol, wanted, resolved in differences:
+            print(
+                f"{symbol}\t{wanted if wanted is not None else '<unset>'}"
+                f"\t{resolved if resolved is not None else '<unset>'}"
+            )
         return 0
     if mode != "exact":
         raise SystemExit("mode must be exact or report")
