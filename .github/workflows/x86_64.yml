@@ -145,6 +145,8 @@ jobs:
               "$GITHUB_WORKSPACE/runner-tools/config/31.6-x86.expected" \
               .config "$GITHUB_WORKSPACE/config-delta" "$compare_mode" \
               > "${RUNNER_TEMP}/config-compare-summary.log"
+            compare_status=$?
+            if (( compare_status != 0 )); then exit "$compare_status"; fi
             available_kib="$(df -Pk . | awk 'NR == 2 { print $4 }')"
             (( available_kib >= 20971520 ))
           ) > "$RUNNER_TEMP/configure.log" 2>&1; then
