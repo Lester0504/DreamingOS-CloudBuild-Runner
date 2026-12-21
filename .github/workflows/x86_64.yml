@@ -142,7 +142,7 @@ jobs:
             compare_mode=report
             if [[ "$CLOUD_BUILD_MODE" == build-full ]]; then compare_mode=exact; fi
             python3 "$GITHUB_WORKSPACE/runner-tools/scripts/compare-x86-config.py" \
-              "$GITHUB_WORKSPACE/runner-tools/config/31.6-x86.expected" \
+              "$BUILD_ROOT/config/x86_64.config" \
               .config "$GITHUB_WORKSPACE/config-delta" "$compare_mode" \
               > "${RUNNER_TEMP}/config-compare-summary.log"
             compare_status=$?
