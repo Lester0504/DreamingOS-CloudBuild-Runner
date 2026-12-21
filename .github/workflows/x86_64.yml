@@ -134,7 +134,7 @@ jobs:
               python3 "$GITHUB_WORKSPACE/runner-tools/scripts/prepare-kernel-vermagic.py" "$PWD/include/kernel-defaults.mk"
               grep -q "grep '=[ym]' \$(LINUX_DIR)/.config.set.*\$(MKHASH) md5 > \$(LINUX_DIR)/.vermagic" include/kernel-defaults.mk
             fi
-            ./scripts/feeds install -a
+            ./scripts/feeds install -a -f
             OPENWRT_ALLOW_RECURSIVE_DEPS=1 make prepare-tmpinfo RECURSIVE_DEP_IS_ERROR=0
             OPENWRT_ALLOW_RECURSIVE_DEPS=1 KCONFIG_RECURSIVE_IS_ERROR=0 make defconfig RECURSIVE_DEP_IS_ERROR=0
             grep -q '^CONFIG_TARGET_x86_64_DEVICE_generic=y$' .config
